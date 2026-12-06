@@ -11,12 +11,14 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
+import { useNavigation } from '@react-navigation/native';
 import { Ionicons } from '@expo/vector-icons';
 import { useAuth } from '../context/AuthContext';
 import { getApiBaseUrl, setApiBaseUrl } from '../config/apiConfig';
 import { checkMobileHealth } from '../services/apiClient';
 
 export default function LoginScreen() {
+  const navigation = useNavigation();
   const { signIn } = useAuth();
   const [identifier, setIdentifier] = useState('');
   const [password, setPassword] = useState('');
@@ -40,7 +42,7 @@ export default function LoginScreen() {
       setServerUrl(clean);
       const res = await checkMobileHealth(clean);
       setHealthResult({
-        ok: res.status === 'OK',
+        ok: res.status === 'online' || res.status === 'OK' || Boolean(res.database?.connected),
         message: `Connected (${res.database?.engine || 'DB'}) • Server v${res.serverDataVersion ?? 0}`,
       });
     } catch (err) {
@@ -64,6 +66,11 @@ export default function LoginScreen() {
         await setApiBaseUrl(serverUrl);
       }
       await signIn({ identifier: identifier.trim(), password });
+      if (navigation.canGoBack()) {
+        navigation.goBack();
+      } else {
+        navigation.navigate('Home');
+      }
     } catch (err) {
       Alert.alert('Authentication Failed', err.message || 'Invalid credentials or inactive staff account.');
     } finally {

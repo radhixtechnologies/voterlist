@@ -211,6 +211,9 @@ export async function searchLocalVoters({
   surname = '',
   village = '',
   houseNumber = '',
+  minAge = '',
+  maxAge = '',
+  onlyWithMobile = false,
   limit = 40,
   offset = 0,
 } = {}) {
@@ -261,6 +264,17 @@ export async function searchLocalVoters({
   if (houseNumber) {
     conditions.push('house_number LIKE ?');
     params.push(`%${houseNumber}%`);
+  }
+  if (minAge !== '' && minAge !== null && minAge !== undefined && !Number.isNaN(Number(minAge))) {
+    conditions.push('age >= ?');
+    params.push(Number(minAge));
+  }
+  if (maxAge !== '' && maxAge !== null && maxAge !== undefined && !Number.isNaN(Number(maxAge))) {
+    conditions.push('age <= ?');
+    params.push(Number(maxAge));
+  }
+  if (onlyWithMobile) {
+    conditions.push("mobile IS NOT NULL AND TRIM(mobile) != ''");
   }
 
   const where = conditions.length ? `WHERE ${conditions.join(' AND ')}` : '';
@@ -361,6 +375,66 @@ export async function getLocalBoothAgeAndSurnameSummary() {
   ]);
 
   return { ageGroups, topSurnames };
+}
+
+export async function getLocalSurnames({ partNumber = null, search = '' } = {}) {
+  const db = await getDb();
+  const conditions = ["surname IS NOT NULL AND TRIM(surname) != ''"];
+  const params = [];
+  if (partNumber !== null && partNumber !== undefined && partNumber !== '') {
+    conditions.push('part_number = ?');
+    params.push(Number(partNumber));
+  }
+  if (search.trim()) {
+    const q = `%${search.trim()}%`;
+    conditions.push('(surname LIKE ? OR surname_rom LIKE ?)');
+    params.push(q, q);
+  }
+  const where = `WHERE ${conditions.join(' AND ')}`;
+  return db.getAllAsync(
+    `SELECT TRIM(surname) as surname, MAX(surname_rom) as surname_rom, COUNT(*) as count
+     FROM voters
+     ${where}
+     GROUP BY TRIM(surname)
+     ORDER BY count DESC, surname ASC
+     LIMIT 200`,
+    params
+  );
+}
+
+export async function getLocalVillages({ search = '' } = {}) {
+  const db = await getDb();
+  const conditions = ["village IS NOT NULL AND TRIM(village) != ''"];
+  const params = [];
+  if (search.trim()) {
+    const q = `%${search.trim()}%`;
+    conditions.push('(village LIKE ? OR district LIKE ?)');
+    params.push(q, q);
+  }
+  const where = `WHERE ${conditions.join(' AND ')}`;
+  return db.getAllAsync(
+    `SELECT TRIM(village) as village, MAX(district) as district, COUNT(*) as voter_count
+     FROM voters
+     ${where}
+     GROUP BY TRIM(village)
+     ORDER BY voter_count DESC, village ASC
+     LIMIT 200`,
+    params
+  );
+}
+
+export async function getLocalAgeBracketsSummary() {
+  const db = await getDb();
+  return db.getFirstAsync(`
+    SELECT
+      SUM(CASE WHEN age BETWEEN 18 AND 25 THEN 1 ELSE 0 END) as g18_25,
+      SUM(CASE WHEN age BETWEEN 26 AND 35 THEN 1 ELSE 0 END) as g26_35,
+      SUM(CASE WHEN age BETWEEN 36 AND 45 THEN 1 ELSE 0 END) as g36_45,
+      SUM(CASE WHEN age BETWEEN 46 AND 60 THEN 1 ELSE 0 END) as g46_60,
+      SUM(CASE WHEN age >= 61 THEN 1 ELSE 0 END) as g61_plus,
+      COUNT(*) as total
+    FROM voters
+  `);
 }
 
 export async function queueOfflineCorrection({ voter, updates }) {

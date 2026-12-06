@@ -1,9 +1,10 @@
 import React, { useCallback, useState } from 'react';
-import { ActivityIndicator, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { useFocusEffect } from '@react-navigation/native';
+import { ActivityIndicator, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import { getLocalBoothAgeAndSurnameSummary } from '../db/localDb';
 
 export default function AnalyticsScreen() {
+  const navigation = useNavigation();
   const [summary, setSummary] = useState({ ageGroups: [], topSurnames: [] });
   const [loading, setLoading] = useState(true);
 
@@ -43,7 +44,16 @@ export default function AnalyticsScreen() {
           <Text style={styles.emptyText}>No local synced records yet. Run Sync first.</Text>
         ) : (
           summary.ageGroups.map(row => (
-            <View key={String(row.part_number)} style={styles.boothRow}>
+            <TouchableOpacity
+              key={String(row.part_number)}
+              style={styles.boothRow}
+              onPress={() =>
+                navigation.navigate('PartVoters', {
+                  partNumber: row.part_number,
+                  boothName: row.booth_name,
+                })
+              }
+            >
               <View style={styles.boothHeader}>
                 <Text style={styles.boothTitle}>
                   Part {row.part_number} {row.booth_name ? `• ${row.booth_name}` : ''}
@@ -57,7 +67,7 @@ export default function AnalyticsScreen() {
                 <AgeChip label="46-60" val={row.g46_60} />
                 <AgeChip label="61+" val={row.g61_plus} />
               </View>
-            </View>
+            </TouchableOpacity>
           ))
         )}
       </View>

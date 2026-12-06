@@ -1,8 +1,6 @@
 import React, { useCallback, useState } from 'react';
 import {
-  ActivityIndicator,
-  Alert,
-  RefreshControl,
+  SafeAreaView,
   ScrollView,
   StyleSheet,
   Text,
@@ -13,306 +11,336 @@ import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import { Ionicons } from '@expo/vector-icons';
 import { useAuth } from '../context/AuthContext';
 import { getLocalStats } from '../db/localDb';
-import { checkMobileHealth, getSyncVersion } from '../services/apiClient';
-import { runFullOrIncrementalSync } from '../services/syncEngine';
-import { getApiBaseUrl } from '../config/apiConfig';
+
+const GRID_ROWS = [
+  [
+    {
+      key: 'name',
+      label: 'नाम अनुसार सूची',
+      icon: 'person',
+      color: '#059669',
+      route: 'Search',
+      params: { title: 'नाम अनुसार सूची' },
+    },
+    {
+      key: 'booth',
+      label: 'बूथ अनुसार सूची',
+      icon: 'flag',
+      color: '#f97316',
+      route: 'Booths',
+      params: { title: 'बूथ अनुसार सूची' },
+    },
+    {
+      key: 'surname',
+      label: 'उपनाम अनुसार सूची',
+      icon: 'people',
+      color: '#f59e0b',
+      route: 'SurnameList',
+      params: { title: 'उपनाम अनुसार सूची', boothMode: false },
+    },
+  ],
+  [
+    {
+      key: 'booth_surname',
+      label: 'बूथ अनुसार उपनाम सूची',
+      icon: 'list',
+      color: '#2563eb',
+      route: 'SurnameList',
+      params: { title: 'बूथ अनुसार उपनाम सूची', boothMode: true },
+    },
+    {
+      key: 'age',
+      label: 'आयु अनुसार सूची',
+      icon: 'calendar',
+      color: '#2563eb',
+      route: 'AgeList',
+      params: { title: 'आयु अनुसार सूची' },
+    },
+    {
+      key: 'booth_age',
+      label: 'बूथ अनुसार आयु सूची',
+      icon: 'bar-chart',
+      color: '#2563eb',
+      route: 'Analytics',
+      params: { title: 'बूथ अनुसार आयु सूची' },
+    },
+  ],
+  [
+    {
+      key: 'village',
+      label: 'गाँव / घर सूची',
+      icon: 'home',
+      color: '#2563eb',
+      route: 'VillageList',
+      params: { title: 'गाँव / घर सूची' },
+    },
+    {
+      key: 'mobile',
+      label: 'Updated Mobile',
+      icon: 'phone-portrait',
+      color: '#9333ea',
+      route: 'Search',
+      params: { title: 'Updated Mobile', onlyWithMobile: true },
+    },
+    {
+      key: 'epic',
+      label: 'EPIC / पहचान खोज',
+      icon: 'card',
+      color: '#eab308',
+      route: 'Search',
+      params: { title: 'EPIC / पहचान खोज' },
+    },
+  ],
+];
 
 export default function HomeScreen() {
-  const { user, signOut } = useAuth();
   const navigation = useNavigation();
-
+  const { isAuthenticated, user } = useAuth();
   const [stats, setStats] = useState({
     totalVoters: 0,
     totalParts: 0,
-    totalDistricts: 0,
     pendingCorrections: 0,
     localVersion: 0,
-    serverVersion: 0,
-    lastSyncAt: null,
-    lastSyncStatus: 'NEVER',
   });
-  const [serverStatus, setServerStatus] = useState({ online: false, message: 'Checking server...' });
-  const [pendingRemoteChanges, setPendingRemoteChanges] = useState(0);
-  const [apiUrl, setApiUrl] = useState('');
-  const [refreshing, setRefreshing] = useState(false);
-  const [syncing, setSyncing] = useState(false);
-  const [syncProgressText, setSyncProgressText] = useState('');
-
-  const loadDashboard = useCallback(async () => {
-    const local = await getLocalStats();
-    setStats(local);
-    setApiUrl(await getApiBaseUrl());
-
-    try {
-      const health = await checkMobileHealth();
-      const verInfo = await getSyncVersion(local.localVersion);
-      setPendingRemoteChanges(Number(verInfo.pendingChanges || 0));
-      setStats(prev => ({
-        ...prev,
-        serverVersion: Number(verInfo.serverDataVersion || health.serverDataVersion || prev.serverVersion),
-      }));
-      setServerStatus({
-        online: health.status === 'OK',
-        message: `Connected (${health.database?.engine || 'Central DB'})`,
-      });
-    } catch (err) {
-      setServerStatus({
-        online: false,
-        message: 'Offline mode — using local SQLite',
-      });
-    }
-  }, []);
 
   useFocusEffect(
     useCallback(() => {
-      loadDashboard();
-    }, [loadDashboard])
+      getLocalStats().then(setStats).catch(() => {});
+    }, [])
   );
 
-  async function handleRefresh() {
-    setRefreshing(true);
-    await loadDashboard();
-    setRefreshing(false);
-  }
-
-  async function handleQuickSync() {
-    setSyncing(true);
-    setSyncProgressText('Starting synchronization...');
-    try {
-      const res = await runFullOrIncrementalSync({
-        onProgress: p => setSyncProgressText(p.message || 'Syncing...'),
-      });
-      await loadDashboard();
-      Alert.alert(
-        'Synchronization Complete',
-        `Downloaded: ${res.totalFetched} record(s)\nCorrections uploaded: ${res.pushSummary?.applied || 0}\nVersion: v${res.toVersion}`
-      );
-    } catch (err) {
-      Alert.alert('Sync Failed', err.message || 'Could not reach central server.');
-    } finally {
-      setSyncing(false);
-      setSyncProgressText('');
-    }
-  }
-
-  function handleLogoutConfirm() {
-    Alert.alert(
-      'Sign Out',
-      'Keep offline synced voter database on device for quick re-login, or wipe local data?',
-      [
-        { text: 'Cancel', style: 'cancel' },
-        { text: 'Sign Out Only', onPress: () => signOut({ wipeLocalData: false }) },
-        { text: 'Wipe & Sign Out', style: 'destructive', onPress: () => signOut({ wipeLocalData: true }) },
-      ]
-    );
-  }
-
   return (
-    <ScrollView
-      style={styles.container}
-      contentContainerStyle={styles.content}
-      refreshControl={<RefreshControl refreshing={refreshing} onRefresh={handleRefresh} />}
-    >
-      <View style={styles.heroCard}>
-        <View style={styles.heroTop}>
-          <View style={styles.flex1}>
-            <Text style={styles.greeting}>Welcome, {user?.name || 'Field Officer'}</Text>
-            <Text style={styles.roleText}>
-              {user?.role || 'STAFF'} • {user?.assigned_district || user?.assigned_constituency || 'All Authorized Scope'}
+    <SafeAreaView style={styles.safeArea}>
+      {/* Clean Top Bar matching reference app */}
+      <View style={styles.topBar}>
+        <Text style={styles.topTitle}>Voter List</Text>
+        <TouchableOpacity
+          style={styles.syncChip}
+          onPress={() => navigation.navigate('Sync')}
+        >
+          <View
+            style={[
+              styles.statusDot,
+              isAuthenticated ? styles.dotConnected : styles.dotPending,
+            ]}
+          />
+          <Text style={styles.syncChipText}>
+            {isAuthenticated
+              ? `${stats.totalVoters.toLocaleString()} • Sync`
+              : 'Sync / Login'}
+          </Text>
+          <Ionicons name="sync-outline" size={14} color="#1e293b" />
+        </TouchableOpacity>
+      </View>
+
+      <ScrollView
+        style={styles.scroll}
+        contentContainerStyle={styles.scrollContent}
+        showsVerticalScrollIndicator={false}
+      >
+        {/* Non-political Golden Civic Header Banner */}
+        <View style={styles.banner}>
+          <View style={styles.bannerBadge}>
+            <Ionicons name="shield-checkmark" size={24} color="#854d0e" />
+          </View>
+          <View style={styles.bannerTextWrap}>
+            <Text style={styles.bannerTitle}>मतदाता सूची एवं प्रबंधन पोर्टल</Text>
+            <Text style={styles.bannerSub}>
+              {stats.totalVoters > 0
+                ? `${stats.totalVoters.toLocaleString()} मतदाता • ${stats.totalParts} बूथ (v${stats.localVersion})`
+                : isAuthenticated
+                  ? `${user?.name || 'Staff'} • डेटा सिंक करने के लिए Sync चुनें`
+                  : 'CivicPulse • ऑफलाइन एवं सेंट्रल डेटाबेस ऐप'}
             </Text>
           </View>
-          <TouchableOpacity onPress={handleLogoutConfirm} style={styles.logoutIconBtn}>
-            <Ionicons name="log-out-outline" size={20} color="#f8fafc" />
+        </View>
+
+        {/* 3x3 Colorful Icon Tiles matching reference layout */}
+        <View style={styles.gridWrap}>
+          {GRID_ROWS.map((row, rIdx) => (
+            <View key={rIdx} style={styles.gridRow}>
+              {row.map(tile => (
+                <TouchableOpacity
+                  key={tile.key}
+                  activeOpacity={0.85}
+                  style={[styles.tile, { backgroundColor: tile.color }]}
+                  onPress={() => navigation.navigate(tile.route, tile.params)}
+                >
+                  <Ionicons name={tile.icon} size={36} color="#ffffff" />
+                  <Text style={styles.tileLabel} numberOfLines={2}>
+                    {tile.label}
+                  </Text>
+                </TouchableOpacity>
+              ))}
+            </View>
+          ))}
+        </View>
+
+        {/* Bottom 2 Brown Utility Tiles matching reference */}
+        <View style={styles.bottomRow}>
+          <TouchableOpacity
+            activeOpacity={0.85}
+            style={[styles.tile, styles.brownTile]}
+            onPress={() => navigation.navigate('Sync')}
+          >
+            {stats.pendingCorrections > 0 && (
+              <View style={styles.countBubble}>
+                <Text style={styles.countBubbleText}>{stats.pendingCorrections}</Text>
+              </View>
+            )}
+            <Ionicons name="cloud-download" size={34} color="#ffffff" />
+            <Text style={styles.tileLabel}>Central Sync</Text>
+          </TouchableOpacity>
+
+          <TouchableOpacity
+            activeOpacity={0.85}
+            style={[styles.tile, styles.brownTile]}
+            onPress={() => navigation.navigate('PrintDemo')}
+          >
+            <Ionicons name="print" size={34} color="#ffffff" />
+            <Text style={styles.tileLabel}>Print Demo</Text>
           </TouchableOpacity>
         </View>
+      </ScrollView>
 
-        <View style={styles.statusRow}>
-          <View style={[styles.dot, serverStatus.online ? styles.dotOnline : styles.dotOffline]} />
-          <Text style={styles.statusText}>{serverStatus.message}</Text>
-        </View>
-        {!!apiUrl && <Text style={styles.urlText} numberOfLines={1}>{apiUrl}</Text>}
-      </View>
-
-      {syncing && (
-        <View style={styles.syncBanner}>
-          <ActivityIndicator size="small" color="#1d4ed8" />
-          <Text style={styles.syncBannerText}>{syncProgressText}</Text>
-        </View>
-      )}
-
-      <View style={styles.grid}>
-        <View style={styles.statCard}>
-          <Ionicons name="people-outline" size={22} color="#2563eb" />
-          <Text style={styles.statVal}>{stats.totalVoters.toLocaleString()}</Text>
-          <Text style={styles.statLabel}>Offline Voters</Text>
-        </View>
-        <View style={styles.statCard}>
-          <Ionicons name="business-outline" size={22} color="#0d9488" />
-          <Text style={styles.statVal}>{stats.totalParts}</Text>
-          <Text style={styles.statLabel}>Polling Parts</Text>
-        </View>
-        <View style={styles.statCard}>
-          <Ionicons name="git-compare-outline" size={22} color="#7c3aed" />
-          <Text style={styles.statVal}>v{stats.localVersion} / v{stats.serverVersion}</Text>
-          <Text style={styles.statLabel}>Local / Server Ver</Text>
-        </View>
-        <View style={styles.statCard}>
-          <Ionicons name="cloud-upload-outline" size={22} color="#d97706" />
-          <Text style={styles.statVal}>{stats.pendingCorrections}</Text>
-          <Text style={styles.statLabel}>Pending Uploads</Text>
-        </View>
-      </View>
-
-      {pendingRemoteChanges > 0 && (
-        <View style={styles.alertBox}>
-          <Ionicons name="notifications-outline" size={18} color="#92400e" />
-          <Text style={styles.alertText}>
-            {pendingRemoteChanges} updated voter record(s) available on central server.
-          </Text>
-        </View>
-      )}
-
-      <View style={styles.actionsCard}>
-        <Text style={styles.sectionTitle}>Quick Operations</Text>
-
+      {/* Bottom Floating Blue Pill matching reference */}
+      <View style={styles.footerBar}>
         <TouchableOpacity
-          style={[styles.actionBtn, styles.primaryAction]}
-          onPress={handleQuickSync}
-          disabled={syncing}
+          activeOpacity={0.9}
+          style={styles.bottomPill}
+          onPress={() =>
+            navigation.navigate('Search', { title: 'मतदाता सूची (Voter List)' })
+          }
         >
-          <Ionicons name="sync-outline" size={20} color="#ffffff" />
-          <View style={styles.flex1}>
-            <Text style={styles.primaryActionTitle}>Run Incremental Sync Now</Text>
-            <Text style={styles.primaryActionSub}>
-              {stats.lastSyncAt
-                ? `Last sync: ${new Date(stats.lastSyncAt).toLocaleString()} (${stats.lastSyncStatus})`
-                : 'Tap to download authorized central records for offline search'}
-            </Text>
-          </View>
-        </TouchableOpacity>
-
-        <TouchableOpacity
-          style={styles.actionBtn}
-          onPress={() => navigation.navigate('Search')}
-        >
-          <Ionicons name="search-outline" size={20} color="#2563eb" />
-          <View style={styles.flex1}>
-            <Text style={styles.actionTitle}>Search Voters (Hindi / English / EPIC)</Text>
-            <Text style={styles.actionSub}>Name, Surname, Part No, Serial No, Village, House No</Text>
-          </View>
-          <Ionicons name="chevron-forward" size={18} color="#94a3b8" />
-        </TouchableOpacity>
-
-        <TouchableOpacity
-          style={styles.actionBtn}
-          onPress={() => navigation.navigate('Booths')}
-        >
-          <Ionicons name="list-outline" size={20} color="#0d9488" />
-          <View style={styles.flex1}>
-            <Text style={styles.actionTitle}>Booth & Part Directory</Text>
-            <Text style={styles.actionSub}>Browse polling stations and voters sorted by serial no</Text>
-          </View>
-          <Ionicons name="chevron-forward" size={18} color="#94a3b8" />
-        </TouchableOpacity>
-
-        <TouchableOpacity
-          style={styles.actionBtn}
-          onPress={() => navigation.navigate('Analytics')}
-        >
-          <Ionicons name="bar-chart-outline" size={20} color="#7c3aed" />
-          <View style={styles.flex1}>
-            <Text style={styles.actionTitle}>Booth Age & Surname Summary</Text>
-            <Text style={styles.actionSub}>Administrative roll statistics from synced records</Text>
-          </View>
-          <Ionicons name="chevron-forward" size={18} color="#94a3b8" />
+          <Ionicons name="people" size={18} color="#ffffff" />
+          <Text style={styles.bottomPillText}>Voter List</Text>
         </TouchableOpacity>
       </View>
-    </ScrollView>
+    </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: '#f1f5f9' },
-  content: { padding: 16, paddingBottom: 32 },
-  flex1: { flex: 1 },
-  heroCard: {
-    backgroundColor: '#0f172a',
-    borderRadius: 16,
-    padding: 18,
-    marginBottom: 14,
-  },
-  heroTop: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  greeting: { fontSize: 19, fontWeight: '800', color: '#ffffff' },
-  roleText: { fontSize: 12, color: '#94a3b8', marginTop: 3 },
-  logoutIconBtn: {
-    width: 38,
-    height: 38,
-    borderRadius: 19,
-    backgroundColor: '#1e293b',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  statusRow: { flexDirection: 'row', alignItems: 'center', marginTop: 14, gap: 8 },
-  dot: { width: 10, height: 10, borderRadius: 5 },
-  dotOnline: { backgroundColor: '#22c55e' },
-  dotOffline: { backgroundColor: '#f59e0b' },
-  statusText: { color: '#e2e8f0', fontSize: 13, fontWeight: '600' },
-  urlText: { color: '#64748b', fontSize: 11, marginTop: 4 },
-  syncBanner: {
+  safeArea: { flex: 1, backgroundColor: '#ffffff' },
+  topBar: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 10,
-    backgroundColor: '#dbeafe',
-    padding: 12,
-    borderRadius: 10,
-    marginBottom: 14,
-  },
-  syncBannerText: { flex: 1, color: '#1e40af', fontSize: 13, fontWeight: '600' },
-  grid: { flexDirection: 'row', flexWrap: 'wrap', gap: 10, marginBottom: 14 },
-  statCard: {
-    width: '48.4%',
+    justifyContent: 'space-between',
+    paddingHorizontal: 16,
+    paddingVertical: 12,
     backgroundColor: '#ffffff',
-    borderRadius: 14,
-    padding: 14,
-    borderWidth: 1,
-    borderColor: '#e2e8f0',
+    borderBottomWidth: 1,
+    borderBottomColor: '#e2e8f0',
   },
-  statVal: { fontSize: 19, fontWeight: '800', color: '#0f172a', marginTop: 8 },
-  statLabel: { fontSize: 12, color: '#64748b', marginTop: 2 },
-  alertBox: {
+  topTitle: { fontSize: 20, fontWeight: '700', color: '#0f172a' },
+  syncChip: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
-    backgroundColor: '#fef3c7',
-    borderColor: '#fde68a',
+    gap: 6,
+    backgroundColor: '#f1f5f9',
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 999,
     borderWidth: 1,
-    borderRadius: 10,
-    padding: 12,
-    marginBottom: 14,
+    borderColor: '#cbd5e1',
   },
-  alertText: { flex: 1, fontSize: 12, fontWeight: '600', color: '#92400e' },
-  actionsCard: {
-    backgroundColor: '#ffffff',
-    borderRadius: 16,
-    padding: 16,
-    borderWidth: 1,
-    borderColor: '#e2e8f0',
-    gap: 10,
-  },
-  sectionTitle: { fontSize: 15, fontWeight: '700', color: '#0f172a', marginBottom: 2 },
-  actionBtn: {
+  statusDot: { width: 8, height: 8, borderRadius: 4 },
+  dotConnected: { backgroundColor: '#16a34a' },
+  dotPending: { backgroundColor: '#f59e0b' },
+  syncChipText: { fontSize: 12, fontWeight: '700', color: '#1e293b' },
+  scroll: { flex: 1, backgroundColor: '#f8fafc' },
+  scrollContent: { paddingBottom: 92 },
+  banner: {
+    backgroundColor: '#fde047',
+    borderBottomWidth: 2,
+    borderBottomColor: '#eab308',
+    paddingHorizontal: 16,
+    paddingVertical: 14,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 12,
-    padding: 12,
-    borderRadius: 12,
-    backgroundColor: '#f8fafc',
-    borderWidth: 1,
-    borderColor: '#e2e8f0',
+    marginBottom: 18,
   },
-  primaryAction: { backgroundColor: '#2563eb', borderColor: '#2563eb' },
-  primaryActionTitle: { color: '#ffffff', fontSize: 14, fontWeight: '700' },
-  primaryActionSub: { color: '#dbeafe', fontSize: 11, marginTop: 2 },
-  actionTitle: { color: '#0f172a', fontSize: 14, fontWeight: '700' },
-  actionSub: { color: '#64748b', fontSize: 11, marginTop: 2 },
+  bannerBadge: {
+    width: 48,
+    height: 48,
+    borderRadius: 24,
+    backgroundColor: '#fef9c3',
+    borderWidth: 2,
+    borderColor: '#ca8a04',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  bannerTextWrap: { flex: 1 },
+  bannerTitle: { fontSize: 18, fontWeight: '900', color: '#0f172a' },
+  bannerSub: { fontSize: 12, fontWeight: '700', color: '#713f12', marginTop: 2 },
+  gridWrap: { paddingHorizontal: 14, gap: 14 },
+  gridRow: { flexDirection: 'row', gap: 12 },
+  tile: {
+    flex: 1,
+    aspectRatio: 1,
+    borderRadius: 12,
+    padding: 8,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    elevation: 3,
+    shadowColor: '#0f172a',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.14,
+    shadowRadius: 4,
+  },
+  tileLabel: {
+    color: '#ffffff',
+    fontSize: 12.5,
+    fontWeight: '700',
+    textAlign: 'center',
+    lineHeight: 16,
+  },
+  bottomRow: {
+    flexDirection: 'row',
+    justifyContent: 'center',
+    gap: 24,
+    paddingHorizontal: 46,
+    marginTop: 18,
+  },
+  brownTile: {
+    backgroundColor: '#6d4c41',
+    position: 'relative',
+  },
+  countBubble: {
+    position: 'absolute',
+    top: 6,
+    right: 6,
+    backgroundColor: '#ef4444',
+    borderRadius: 10,
+    minWidth: 20,
+    height: 20,
+    paddingHorizontal: 5,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  countBubbleText: { color: '#ffffff', fontSize: 11, fontWeight: '800' },
+  footerBar: {
+    position: 'absolute',
+    bottom: 0,
+    left: 0,
+    right: 0,
+    backgroundColor: '#ffffff',
+    borderTopWidth: 1,
+    borderTopColor: '#e2e8f0',
+    paddingVertical: 10,
+    alignItems: 'center',
+  },
+  bottomPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    backgroundColor: '#2563eb',
+    paddingHorizontal: 22,
+    paddingVertical: 10,
+    borderRadius: 10,
+    elevation: 2,
+  },
+  bottomPillText: { color: '#ffffff', fontSize: 15, fontWeight: '700' },
 });

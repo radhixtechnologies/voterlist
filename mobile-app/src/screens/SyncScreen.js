@@ -8,41 +8,58 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
-import { useFocusEffect } from '@react-navigation/native';
+import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import { Ionicons } from '@expo/vector-icons';
+import { useAuth } from '../context/AuthContext';
 import {
   getLocalStats,
   getLocalSyncHistory,
   getPendingCorrections,
 } from '../db/localDb';
-import { getRemoteSyncHistory } from '../services/apiClient';
+import { checkMobileHealth, getRemoteSyncHistory, getSyncVersion } from '../services/apiClient';
 import { retryFailedSync, runFullOrIncrementalSync } from '../services/syncEngine';
+import { getApiBaseUrl } from '../config/apiConfig';
 
 export default function SyncScreen() {
+  const navigation = useNavigation();
+  const { isAuthenticated, user, signOut } = useAuth();
+
   const [stats, setStats] = useState(null);
   const [pending, setPending] = useState([]);
   const [localHistory, setLocalHistory] = useState([]);
   const [remoteHistory, setRemoteHistory] = useState([]);
+  const [apiUrl, setApiUrl] = useState('');
+  const [healthNote, setHealthNote] = useState('Checking...');
   const [syncing, setSyncing] = useState(false);
   const [progress, setProgress] = useState(null);
 
   const loadSyncState = useCallback(async () => {
-    const [s, p, lh] = await Promise.all([
+    const [s, p, lh, url] = await Promise.all([
       getLocalStats(),
       getPendingCorrections(),
       getLocalSyncHistory(20),
+      getApiBaseUrl(),
     ]);
     setStats(s);
     setPending(p);
     setLocalHistory(lh);
+    setApiUrl(url);
 
     try {
-      const remote = await getRemoteSyncHistory(15);
-      setRemoteHistory(remote.syncLogs || []);
+      const h = await checkMobileHealth(url);
+      setHealthNote(`Online (${h.database?.engine || 'DB'}) • Server v${h.serverDataVersion ?? 0}`);
+      if (isAuthenticated) {
+        const [verInfo, remote] = await Promise.all([
+          getSyncVersion(s.localVersion),
+          getRemoteSyncHistory(15),
+        ]);
+        setStats(prev => ({ ...prev, serverVersion: Number(verInfo.serverDataVersion || prev?.serverVersion || 0) }));
+        setRemoteHistory(remote.syncLogs || []);
+      }
     } catch {
-      // Ignore offline error when reading remote history
+      setHealthNote('Offline / Server unreachable');
     }
-  }, []);
+  }, [isAuthenticated]);
 
   useFocusEffect(
     useCallback(() => {
@@ -51,6 +68,10 @@ export default function SyncScreen() {
   );
 
   async function handleRunSync(syncUuidToRetry = null) {
+    if (!isAuthenticated) {
+      navigation.navigate('Login');
+      return;
+    }
     setSyncing(true);
     setProgress({ message: 'Preparing sync...' });
     try {
@@ -64,15 +85,61 @@ export default function SyncScreen() {
       );
     } catch (err) {
       await loadSyncState();
-      Alert.alert('Sync Failed', err.message || 'Check network and retry.');
+      Alert.alert('Sync Failed', err.message || 'Check network and server settings.');
     } finally {
       setSyncing(false);
       setProgress(null);
     }
   }
 
+  function handleLogout() {
+    Alert.alert(
+      'Disconnect Account',
+      'Keep offline synced voter database on device, or wipe local data?',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        { text: 'Disconnect Only', onPress: () => signOut({ wipeLocalData: false }) },
+        { text: 'Wipe & Disconnect', style: 'destructive', onPress: () => signOut({ wipeLocalData: true }) },
+      ]
+    );
+  }
+
   return (
     <ScrollView style={styles.container} contentContainerStyle={styles.content}>
+      <View style={styles.card}>
+        <View style={styles.authHeader}>
+          <View style={styles.flex1}>
+            <Text style={styles.title}>
+              {isAuthenticated ? `Connected: ${user?.name || 'Staff'}` : 'Staff Connection Required for Sync'}
+            </Text>
+            <Text style={styles.sub}>
+              {isAuthenticated
+                ? `${user?.role || 'STAFF'} • ${user?.assigned_district || user?.assigned_constituency || 'Authorized Scope'}`
+                : 'Sign in once with your Admin / Associate account to pull live records.'}
+            </Text>
+          </View>
+          {isAuthenticated ? (
+            <TouchableOpacity style={styles.logoutBtn} onPress={handleLogout}>
+              <Ionicons name="log-out-outline" size={18} color="#dc2626" />
+            </TouchableOpacity>
+          ) : null}
+        </View>
+
+        <Text style={styles.serverInfo} numberOfLines={2}>
+          Server: {apiUrl} ({healthNote})
+        </Text>
+
+        <TouchableOpacity
+          style={styles.configBtn}
+          onPress={() => navigation.navigate('Login')}
+        >
+          <Ionicons name={isAuthenticated ? 'settings-outline' : 'log-in-outline'} size={17} color="#1d4ed8" />
+          <Text style={styles.configBtnText}>
+            {isAuthenticated ? 'Server URL / Switch Staff Account' : 'Staff Sign In & Server Settings'}
+          </Text>
+        </TouchableOpacity>
+      </View>
+
       <View style={styles.card}>
         <Text style={styles.title}>Central Synchronization Engine</Text>
         <Text style={styles.sub}>
@@ -81,16 +148,16 @@ export default function SyncScreen() {
 
         <View style={styles.metaRow}>
           <View style={styles.metaBox}>
-            <Text style={styles.metaLbl}>Local Version</Text>
+            <Text style={styles.metaLbl}>Local Ver</Text>
             <Text style={styles.metaVal}>v{stats?.localVersion ?? 0}</Text>
           </View>
           <View style={styles.metaBox}>
-            <Text style={styles.metaLbl}>Server Version</Text>
+            <Text style={styles.metaLbl}>Server Ver</Text>
             <Text style={styles.metaVal}>v{stats?.serverVersion ?? 0}</Text>
           </View>
           <View style={styles.metaBox}>
-            <Text style={styles.metaLbl}>Last Status</Text>
-            <Text style={styles.metaVal}>{stats?.lastSyncStatus || 'NEVER'}</Text>
+            <Text style={styles.metaLbl}>Offline Rows</Text>
+            <Text style={styles.metaVal}>{(stats?.totalVoters ?? 0).toLocaleString()}</Text>
           </View>
         </View>
 
@@ -108,7 +175,11 @@ export default function SyncScreen() {
         >
           <Ionicons name="sync-outline" size={20} color="#ffffff" />
           <Text style={styles.syncBtnText}>
-            {syncing ? 'Synchronizing...' : 'Run Incremental Sync & Push Queue'}
+            {!isAuthenticated
+              ? 'Sign In & Download Voter List'
+              : syncing
+                ? 'Synchronizing...'
+                : 'Run Incremental Sync & Push Queue'}
           </Text>
         </TouchableOpacity>
       </View>
@@ -138,7 +209,7 @@ export default function SyncScreen() {
       </View>
 
       <View style={styles.card}>
-        <Text style={styles.sectionTitle}>Recent Sync Logs (Device & Server)</Text>
+        <Text style={styles.sectionTitle}>Recent Sync Logs</Text>
         {(remoteHistory.length > 0 ? remoteHistory : localHistory).length === 0 ? (
           <Text style={styles.emptyText}>No sync activity recorded yet.</Text>
         ) : (
@@ -157,19 +228,11 @@ export default function SyncScreen() {
                 )}
               </View>
               <View style={styles.rightCol}>
-                <View
-                  style={[
-                    styles.badge,
-                    log.status === 'FAILED' ? styles.failBg : styles.okBg,
-                  ]}
-                >
+                <View style={[styles.badge, log.status === 'FAILED' ? styles.failBg : styles.okBg]}>
                   <Text style={styles.badgeTxt}>{log.status}</Text>
                 </View>
                 {log.status === 'FAILED' && !!log.sync_uuid && (
-                  <TouchableOpacity
-                    style={styles.retryLink}
-                    onPress={() => handleRunSync(log.sync_uuid)}
-                  >
+                  <TouchableOpacity style={styles.retryLink} onPress={() => handleRunSync(log.sync_uuid)}>
                     <Text style={styles.retryText}>Retry</Text>
                   </TouchableOpacity>
                 )}
@@ -193,8 +256,21 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: '#e2e8f0',
   },
-  title: { fontSize: 17, fontWeight: '800', color: '#0f172a' },
-  sub: { fontSize: 12, color: '#64748b', marginTop: 2, marginBottom: 12 },
+  authHeader: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  logoutBtn: { padding: 8, backgroundColor: '#fee2e2', borderRadius: 10 },
+  title: { fontSize: 16, fontWeight: '800', color: '#0f172a' },
+  sub: { fontSize: 12, color: '#64748b', marginTop: 2, marginBottom: 10 },
+  serverInfo: { fontSize: 11, color: '#475569', backgroundColor: '#f8fafc', padding: 8, borderRadius: 8, marginBottom: 10 },
+  configBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    backgroundColor: '#dbeafe',
+    paddingVertical: 10,
+    borderRadius: 10,
+  },
+  configBtnText: { fontSize: 13, fontWeight: '700', color: '#1d4ed8' },
   metaRow: { flexDirection: 'row', gap: 8, marginBottom: 12 },
   metaBox: {
     flex: 1,

@@ -8,22 +8,29 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
-import { useNavigation } from '@react-navigation/native';
+import { useNavigation, useRoute } from '@react-navigation/native';
 import { Ionicons } from '@expo/vector-icons';
 import { searchLocalVoters } from '../db/localDb';
 import { searchRemoteVoters } from '../services/apiClient';
+import { useAuth } from '../context/AuthContext';
 
 export default function SearchScreen() {
   const navigation = useNavigation();
+  const route = useRoute();
+  const { isAuthenticated } = useAuth();
+  const params = route.params || {};
 
   const [mode, setMode] = useState('OFFLINE'); // 'OFFLINE' | 'ONLINE'
   const [queryText, setQueryText] = useState('');
   const [showFilters, setShowFilters] = useState(false);
-  const [partNumber, setPartNumber] = useState('');
-  const [surname, setSurname] = useState('');
-  const [village, setVillage] = useState('');
-  const [houseNumber, setHouseNumber] = useState('');
-  const [district, setDistrict] = useState('');
+  const [partNumber, setPartNumber] = useState(params.initialPartNumber || '');
+  const [surname, setSurname] = useState(params.initialSurname || '');
+  const [village, setVillage] = useState(params.initialVillage || '');
+  const [houseNumber, setHouseNumber] = useState(params.initialHouseNumber || '');
+  const [district, setDistrict] = useState(params.initialDistrict || '');
+  const [minAge, setMinAge] = useState(params.initialMinAge || '');
+  const [maxAge, setMaxAge] = useState(params.initialMaxAge || '');
+  const [onlyWithMobile, setOnlyWithMobile] = useState(Boolean(params.onlyWithMobile));
 
   const [voters, setVoters] = useState([]);
   const [total, setTotal] = useState(0);
@@ -32,6 +39,12 @@ export default function SearchScreen() {
   const [error, setError] = useState('');
 
   const PAGE_SIZE = 30;
+
+  useEffect(() => {
+    if (params.title) {
+      navigation.setOptions({ title: params.title });
+    }
+  }, [navigation, params.title]);
 
   const runSearch = useCallback(
     async (targetPage = 1, append = false) => {
@@ -47,6 +60,9 @@ export default function SearchScreen() {
             village,
             houseNumber,
             district,
+            minAge,
+            maxAge,
+            onlyWithMobile,
             limit: PAGE_SIZE,
             offset,
           });
@@ -54,6 +70,12 @@ export default function SearchScreen() {
           setTotal(res.total);
           setPage(targetPage);
         } else {
+          if (!isAuthenticated) {
+            setVoters([]);
+            setTotal(0);
+            setError('Live Central API search ke liye pehle Sync / Staff Login karein.');
+            return;
+          }
           const res = await searchRemoteVoters({
             q: queryText,
             partNumber,
@@ -75,7 +97,19 @@ export default function SearchScreen() {
         setLoading(false);
       }
     },
-    [mode, queryText, partNumber, surname, village, houseNumber, district]
+    [
+      mode,
+      queryText,
+      partNumber,
+      surname,
+      village,
+      houseNumber,
+      district,
+      minAge,
+      maxAge,
+      onlyWithMobile,
+      isAuthenticated,
+    ]
   );
 
   useEffect(() => {
@@ -89,6 +123,9 @@ export default function SearchScreen() {
     setVillage('');
     setHouseNumber('');
     setDistrict('');
+    setMinAge('');
+    setMaxAge('');
+    setOnlyWithMobile(false);
   }
 
   function renderVoter({ item }) {
@@ -115,6 +152,7 @@ export default function SearchScreen() {
         <Text style={styles.meta}>
           {item.relative_full_name ? `Rel (${item.relation_type || 'RLN'}): ${item.relative_full_name}  •  ` : ''}
           Age {item.age ?? '-'} / {item.gender || '-'}
+          {item.mobile ? `  •  📞 ${item.mobile}` : ''}
         </Text>
 
         <View style={styles.pills}>
@@ -142,6 +180,9 @@ export default function SearchScreen() {
       </TouchableOpacity>
     );
   }
+
+  const hasPresetFilters =
+    Boolean(partNumber || surname || village || houseNumber || district || minAge || maxAge || onlyWithMobile);
 
   return (
     <View style={styles.container}>
@@ -171,7 +212,7 @@ export default function SearchScreen() {
           <Ionicons name="search" size={18} color="#64748b" />
           <TextInput
             style={styles.searchInput}
-            placeholder="Name / EPIC / Mobile / Part / Serial / Village"
+            placeholder="नाम / EPIC / मोबाइल / भाग / क्रम / गाँव"
             placeholderTextColor="#94a3b8"
             value={queryText}
             onChangeText={setQueryText}
@@ -184,9 +225,45 @@ export default function SearchScreen() {
             </TouchableOpacity>
           )}
           <TouchableOpacity onPress={() => setShowFilters(f => !f)} style={styles.filterToggle}>
-            <Ionicons name="options-outline" size={18} color={showFilters ? '#2563eb' : '#475569'} />
+            <Ionicons name="options-outline" size={18} color={showFilters || hasPresetFilters ? '#2563eb' : '#475569'} />
           </TouchableOpacity>
         </View>
+
+        {hasPresetFilters && (
+          <View style={styles.activeChipsRow}>
+            {!!surname && (
+              <TouchableOpacity style={styles.activeChip} onPress={() => setSurname('')}>
+                <Text style={styles.activeChipText}>उपनाम: {surname} ×</Text>
+              </TouchableOpacity>
+            )}
+            {!!partNumber && (
+              <TouchableOpacity style={styles.activeChip} onPress={() => setPartNumber('')}>
+                <Text style={styles.activeChipText}>Part: {partNumber} ×</Text>
+              </TouchableOpacity>
+            )}
+            {!!village && (
+              <TouchableOpacity style={styles.activeChip} onPress={() => setVillage('')}>
+                <Text style={styles.activeChipText}>गाँव: {village} ×</Text>
+              </TouchableOpacity>
+            )}
+            {!!(minAge || maxAge) && (
+              <TouchableOpacity
+                style={styles.activeChip}
+                onPress={() => {
+                  setMinAge('');
+                  setMaxAge('');
+                }}
+              >
+                <Text style={styles.activeChipText}>आयु: {minAge || '0'}-{maxAge || '100+'} ×</Text>
+              </TouchableOpacity>
+            )}
+            {onlyWithMobile && (
+              <TouchableOpacity style={styles.activeChip} onPress={() => setOnlyWithMobile(false)}>
+                <Text style={styles.activeChipText}>Updated Mobile ×</Text>
+              </TouchableOpacity>
+            )}
+          </View>
+        )}
 
         {showFilters && (
           <View style={styles.filtersBox}>
@@ -260,13 +337,20 @@ export default function SearchScreen() {
         ListEmptyComponent={
           !loading ? (
             <View style={styles.emptyBox}>
-              <Ionicons name="document-text-outline" size={40} color="#cbd5e1" />
-              <Text style={styles.emptyTitle}>No matching voters</Text>
+              <Ionicons name="cloud-download-outline" size={42} color="#cbd5e1" />
+              <Text style={styles.emptyTitle}>कोई मतदाता रिकॉर्ड नहीं मिला</Text>
               <Text style={styles.emptySub}>
-                {mode === 'OFFLINE'
-                  ? 'Run Sync from the Home or Sync tab first, or switch to Live Central API.'
-                  : 'Try broadening your search keywords or clearing filters.'}
+                {!isAuthenticated
+                  ? 'ऑफ़लाइन या सेंट्रल मतदाता सूची देखने के लिए Central Sync से स्टाफ कनेक्शन जोड़ें।'
+                  : 'कृपया खोज शब्द बदलें या पहले Central Sync चलाएं।'}
               </Text>
+              <TouchableOpacity
+                style={styles.syncNowCta}
+                onPress={() => navigation.navigate('Sync')}
+              >
+                <Ionicons name="sync-outline" size={16} color="#ffffff" />
+                <Text style={styles.syncNowCtaText}>Open Central Sync</Text>
+              </TouchableOpacity>
             </View>
           ) : null
         }
@@ -311,6 +395,14 @@ const styles = StyleSheet.create({
   },
   searchInput: { flex: 1, fontSize: 14, color: '#0f172a' },
   filterToggle: { padding: 4 },
+  activeChipsRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 8 },
+  activeChip: {
+    backgroundColor: '#dbeafe',
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 999,
+  },
+  activeChipText: { fontSize: 11, fontWeight: '700', color: '#1d4ed8' },
   filtersBox: { marginTop: 8, gap: 6 },
   filterRow: { flexDirection: 'row', gap: 6 },
   filterInput: {
@@ -363,7 +455,18 @@ const styles = StyleSheet.create({
   pill: { backgroundColor: '#f1f5f9', paddingHorizontal: 8, paddingVertical: 3, borderRadius: 6 },
   pillText: { fontSize: 11, fontWeight: '600', color: '#334155' },
   boothText: { fontSize: 11, color: '#64748b', marginTop: 8 },
-  emptyBox: { alignItems: 'center', paddingVertical: 50, paddingHorizontal: 24 },
+  emptyBox: { alignItems: 'center', paddingVertical: 48, paddingHorizontal: 24 },
   emptyTitle: { fontSize: 16, fontWeight: '700', color: '#334155', marginTop: 10 },
   emptySub: { fontSize: 12, color: '#64748b', textAlign: 'center', marginTop: 4 },
+  syncNowCta: {
+    marginTop: 16,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: '#2563eb',
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+    borderRadius: 10,
+  },
+  syncNowCtaText: { color: '#ffffff', fontSize: 13, fontWeight: '700' },
 });

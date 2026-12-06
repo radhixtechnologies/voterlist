@@ -107,7 +107,19 @@ export default function BoothsScreen() {
           !loading ? (
             <View style={styles.emptyBox}>
               <Ionicons name="business-outline" size={38} color="#cbd5e1" />
-              <Text style={styles.emptyText}>No polling stations or parts found.</Text>
+              <Text style={styles.emptyText}>कोई बूथ / भाग रिकॉर्ड नहीं मिला। पहले Central Sync चलाएं।</Text>
+              <TouchableOpacity
+                style={{
+                  marginTop: 12,
+                  backgroundColor: '#2563eb',
+                  paddingHorizontal: 16,
+                  paddingVertical: 10,
+                  borderRadius: 10,
+                }}
+                onPress={() => navigation.navigate('Sync')}
+              >
+                <Text style={{ color: '#ffffff', fontWeight: '700', fontSize: 13 }}>Open Central Sync</Text>
+              </TouchableOpacity>
             </View>
           ) : null
         }
