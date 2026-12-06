@@ -2,7 +2,6 @@ import React, { useState, useEffect } from 'react';
 import { useAuth } from './context/AuthContext.jsx';
 import { useToast } from './context/ToastContext.jsx';
 
-// Nav and common components
 import Sidebar from './components/Sidebar.jsx';
 import Navbar from './components/Navbar.jsx';
 import ForcedPasswordResetModal from './components/ForcedPasswordResetModal.jsx';
@@ -10,6 +9,9 @@ import LoginPage from './pages/LoginPage.jsx';
 
 // Super Admin Pages
 import SuperAdminDashboard from './pages/super-admin/SuperAdminDashboard.jsx';
+import VoterImportPage from './pages/super-admin/VoterImportPage.jsx';
+import MasterDataPage from './pages/super-admin/MasterDataPage.jsx';
+import MobileSyncPage from './pages/super-admin/MobileSyncPage.jsx';
 import AdminManagementPage from './pages/super-admin/AdminManagementPage.jsx';
 import AssociateManagementPage from './pages/super-admin/AssociateManagementPage.jsx';
 import AllVotersPage from './pages/super-admin/AllVotersPage.jsx';
@@ -42,12 +44,10 @@ export default function App() {
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
   const [isMobileNavOpen, setIsMobileNavOpen] = useState(false);
 
-  // Reset to 'overview' whenever user role changes
   useEffect(() => {
     setCurrentPath('overview');
   }, [user?.role]);
 
-  // Quick switch role demo handler
   const handleQuickSwitchRole = async (identifier) => {
     try {
       const password = identifier === 'VOTER10026' ? 'Vote#8921' : 'Password@123';
@@ -72,11 +72,16 @@ export default function App() {
     return <LoginPage />;
   }
 
-  // Derive current page title
   const getPageTitle = () => {
     switch (currentPath) {
       case 'overview':
         return user?.role === 'VOTER' ? 'My Voter Dashboard' : 'Dashboard Overview';
+      case 'import':
+        return 'Voter Data Import';
+      case 'master-data':
+        return 'District, Constituency & Booth Management';
+      case 'mobile-sync':
+        return 'Android Application Synchronization';
       case 'voters':
         return user?.role === 'ASSOCIATE_MEMBER' ? 'Registered Citizens' : 'Voter Records Directory';
       case 'admins':
@@ -100,7 +105,6 @@ export default function App() {
     }
   };
 
-  // Render role-specific page
   const renderCurrentView = () => {
     const role = user?.role;
 
@@ -108,6 +112,12 @@ export default function App() {
       switch (currentPath) {
         case 'overview':
           return <SuperAdminDashboard onNavigate={setCurrentPath} />;
+        case 'import':
+          return <VoterImportPage />;
+        case 'master-data':
+          return <MasterDataPage />;
+        case 'mobile-sync':
+          return <MobileSyncPage />;
         case 'voters':
           return <AllVotersPage />;
         case 'admins':
@@ -173,7 +183,6 @@ export default function App() {
 
   return (
     <div className="min-h-screen bg-slate-50 flex">
-      {/* Sidebar */}
       <Sidebar
         currentPath={currentPath}
         onNavigate={setCurrentPath}
@@ -183,28 +192,23 @@ export default function App() {
         onCloseMobile={() => setIsMobileNavOpen(false)}
       />
 
-      {/* Main Container */}
       <div
         className={`flex-1 flex flex-col min-w-0 transition-all duration-300 ${
           isSidebarCollapsed ? 'lg:pl-20' : 'lg:pl-64'
         }`}
       >
-        {/* Top Navbar */}
         <Navbar
           pageTitle={getPageTitle()}
           onOpenMobile={() => setIsMobileNavOpen(true)}
           onQuickSwitchRole={handleQuickSwitchRole}
         />
 
-        {/* View Content */}
         <main className="flex-1 p-4 sm:p-6 lg:p-8 overflow-y-auto">
           {renderCurrentView()}
         </main>
       </div>
 
-      {/* Mandatory Password Reset Modal (for 1st time voter logins) */}
       <ForcedPasswordResetModal />
     </div>
   );
 }
-

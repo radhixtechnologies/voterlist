@@ -5,3 +5,10 @@ data/*.db-*
 .env
 .env.*
 !.env.example
+*.apk
+mobile-app/.expo/
+mobile-app/.expo-verify-dist/
+mobile-app/.c/
+mobile-app/dist/
+mobile-app/android/
+mobile-app/ios/

@@ -1,8 +1,8 @@
 const API_BASE_URL = (import.meta.env.VITE_API_URL || '').replace(/\/$/, '');
 
-export async function apiRequest(endpoint, { method = 'GET', body = null, token = null, isFormData = false } = {}) {
+export async function apiRequest(endpoint, { method = 'GET', body = null, token = null, isFormData = false, responseType = 'json' } = {}) {
   const currentToken = token || localStorage.getItem('voter_portal_token');
-  
+
   const headers = {};
   if (currentToken) {
     headers['Authorization'] = `Bearer ${currentToken}`;
@@ -18,17 +18,30 @@ export async function apiRequest(endpoint, { method = 'GET', body = null, token 
     body: isFormData ? body : (body ? JSON.stringify(body) : undefined),
   });
 
-  // Handle CSV / blob
-  const contentType = response.headers.get('content-type');
-  if (contentType && contentType.includes('text/csv')) {
-    if (!response.ok) throw new Error('Failed to download CSV');
+  const contentType = response.headers.get('content-type') || '';
+  const isBinaryDownload =
+    responseType === 'blob' ||
+    contentType.includes('text/csv') ||
+    contentType.includes('application/pdf') ||
+    contentType.includes('spreadsheetml') ||
+    contentType.includes('octet-stream');
+
+  if (isBinaryDownload) {
+    if (!response.ok) {
+      let errMsg = `Download failed with status ${response.status}`;
+      try {
+        const j = await response.json();
+        if (j?.message) errMsg = j.message;
+      } catch {}
+      throw new Error(errMsg);
+    }
     return await response.blob();
   }
 
   let data = null;
   try {
     data = await response.json();
-  } catch (e) {
+  } catch {
     data = null;
   }
 
@@ -41,4 +54,15 @@ export async function apiRequest(endpoint, { method = 'GET', body = null, token 
   }
 
   return data;
+}
+
+export function triggerBlobDownload(blob, filename) {
+  const url = window.URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  window.URL.revokeObjectURL(url);
 }

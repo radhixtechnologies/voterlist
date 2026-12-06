@@ -10,14 +10,16 @@ import {
   History,
   Settings,
   UserPlus,
-  FileText,
   User,
   Lock,
   LogOut,
   ChevronLeft,
   ChevronRight,
   Vote,
-  X
+  X,
+  UploadCloud,
+  MapPin,
+  Smartphone
 } from 'lucide-react';
 
 export default function Sidebar({
@@ -35,7 +37,10 @@ export default function Sidebar({
       case 'SUPER_ADMIN':
         return [
           { path: 'overview', label: 'Overview', icon: LayoutDashboard },
+          { path: 'import', label: 'Voter Data Import', icon: UploadCloud },
           { path: 'voters', label: 'Voters Directory', icon: Users },
+          { path: 'master-data', label: 'Districts & Booths', icon: MapPin },
+          { path: 'mobile-sync', label: 'Android Sync Hub', icon: Smartphone },
           { path: 'admins', label: 'Admin Management', icon: ShieldAlert },
           { path: 'associates', label: 'Associate Members', icon: UserCheck },
           { path: 'reports', label: 'Reports & Analytics', icon: BarChart3 },
@@ -85,7 +90,6 @@ export default function Sidebar({
           )}
         </div>
 
-        {/* Mobile close button */}
         <button
           onClick={onCloseMobile}
           className="lg:hidden p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800"
@@ -93,7 +97,6 @@ export default function Sidebar({
           <X className="w-5 h-5" />
         </button>
 
-        {/* Desktop Collapse Toggle */}
         <button
           onClick={onToggleCollapse}
           className="hidden lg:flex p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition-colors"
@@ -176,7 +179,6 @@ export default function Sidebar({
 
   return (
     <>
-      {/* Desktop Sidebar */}
       <aside
         className={`hidden lg:block fixed inset-y-0 left-0 z-30 transition-all duration-300 ${
           isCollapsed ? 'w-20' : 'w-64'
@@ -185,7 +187,6 @@ export default function Sidebar({
         {sidebarContent}
       </aside>
 
-      {/* Mobile Drawer */}
       {isMobileOpen && (
         <div className="lg:hidden fixed inset-0 z-50 flex">
           <div
@@ -200,4 +201,3 @@ export default function Sidebar({
     </>
   );
 }
-

@@ -98,7 +98,6 @@ export default function AdminDashboard({ onNavigate }) {
           value={stats?.totalVoters ?? 0}
           icon={Vote}
           color="blue"
-          trend="+8% this wk"
           subtitle="Under your team's scope"
         />
         <StatCard

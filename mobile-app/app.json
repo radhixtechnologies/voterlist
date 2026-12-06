@@ -1,0 +1,39 @@
+{
+  "expo": {
+    "name": "CivicPulse Field Sync",
+    "slug": "civicpulse-voter-sync",
+    "version": "2.0.0",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "light",
+    "splash": {
+      "backgroundColor": "#0f172a"
+    },
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "com.civicpulse.votermanagement"
+    },
+    "android": {
+      "package": "com.civicpulse.votermanagement",
+      "versionCode": 2,
+      "adaptiveIcon": {
+        "backgroundColor": "#0f172a",
+        "foregroundImage": "./assets/android-icon-foreground.png",
+        "backgroundImage": "./assets/android-icon-background.png",
+        "monochromeImage": "./assets/android-icon-monochrome.png"
+      },
+      "permissions": [
+        "android.permission.INTERNET",
+        "android.permission.ACCESS_NETWORK_STATE"
+      ]
+    },
+    "plugins": [
+      "expo-sqlite",
+      "expo-secure-store",
+      "expo-sharing"
+    ],
+    "extra": {
+      "defaultApiUrl": "http://10.0.2.2:5000"
+    }
+  }
+}

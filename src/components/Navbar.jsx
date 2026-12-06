@@ -1,12 +1,29 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useAuth } from '../context/AuthContext.jsx';
 import { RoleBadge } from './Badge.jsx';
-import { Menu, Bell, User, LogOut, Shield, Check, RefreshCw } from 'lucide-react';
+import { apiRequest } from '../utils/api.js';
+import { Menu, LogOut, Check, RefreshCw } from 'lucide-react';
+
+const ENABLE_DEMO_SWITCHER = import.meta.env.DEV || import.meta.env.VITE_ENABLE_DEMO_SWITCHER === 'true';
 
 export default function Navbar({ onOpenMobile, pageTitle, onQuickSwitchRole }) {
   const { user, logout } = useAuth();
   const [showUserMenu, setShowUserMenu] = useState(false);
   const [showRoleSwitcher, setShowRoleSwitcher] = useState(false);
+  const [publicSettings, setPublicSettings] = useState({
+    election_title: 'Electoral Roll Cycle',
+    registration_status: 'OPEN',
+  });
+
+  useEffect(() => {
+    apiRequest('/api/settings/public')
+      .then(res => {
+        if (res?.settings) {
+          setPublicSettings(prev => ({ ...prev, ...res.settings }));
+        }
+      })
+      .catch(() => {});
+  }, []);
 
   const demoAccounts = [
     { role: 'SUPER_ADMIN', label: 'Super Admin', identifier: 'superadmin' },
@@ -19,7 +36,6 @@ export default function Navbar({ onOpenMobile, pageTitle, onQuickSwitchRole }) {
   return (
     <header className="sticky top-0 z-20 bg-white/90 backdrop-blur-md border-b border-slate-200/80 px-4 sm:px-6 py-3">
       <div className="flex items-center justify-between gap-4">
-        {/* Left: Mobile hamburger & Page Title */}
         <div className="flex items-center gap-3">
           <button
             onClick={onOpenMobile}
@@ -29,57 +45,63 @@ export default function Navbar({ onOpenMobile, pageTitle, onQuickSwitchRole }) {
           </button>
           <div>
             <h1 className="text-lg sm:text-xl font-bold text-slate-900 tracking-tight">{pageTitle}</h1>
-            <p className="hidden sm:block text-xs text-slate-500 font-medium">Enterprise Voter Management & Registry Portal</p>
+            <p className="hidden sm:block text-xs text-slate-500 font-medium">
+              {publicSettings.portal_name || 'Enterprise Voter Management & Registry Portal'}
+            </p>
           </div>
         </div>
 
-        {/* Center / Right controls */}
         <div className="flex items-center gap-2 sm:gap-3">
-          {/* Election status pill */}
-          <div className="hidden md:flex items-center gap-2 px-3 py-1 bg-emerald-50 text-emerald-700 border border-emerald-200/80 rounded-full text-xs font-semibold">
-            <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
-            <span>2026 Assembly Cycle: OPEN</span>
+          <div className={`hidden md:flex items-center gap-2 px-3 py-1 rounded-full text-xs font-semibold border ${
+            publicSettings.registration_status === 'OPEN'
+              ? 'bg-emerald-50 text-emerald-700 border-emerald-200/80'
+              : 'bg-amber-50 text-amber-700 border-amber-200/80'
+          }`}>
+            <span className={`w-2 h-2 rounded-full ${publicSettings.registration_status === 'OPEN' ? 'bg-emerald-500 animate-pulse' : 'bg-amber-500'}`} />
+            <span className="max-w-[220px] truncate">
+              {publicSettings.election_title}: {publicSettings.registration_status}
+            </span>
           </div>
 
-          {/* Quick Demo Role Switcher Dropdown */}
-          <div className="relative">
-            <button
-              onClick={() => {
-                setShowRoleSwitcher(!showRoleSwitcher);
-                setShowUserMenu(false);
-              }}
-              className="flex items-center gap-1.5 px-3 py-1.5 bg-slate-100 hover:bg-slate-200/80 text-slate-700 rounded-lg text-xs font-semibold border border-slate-200 transition-colors"
-              title="Test other role dashboards"
-            >
-              <RefreshCw className="w-3.5 h-3.5 text-brand-600" />
-              <span className="hidden sm:inline">Switch Role</span>
-            </button>
+          {ENABLE_DEMO_SWITCHER && (
+            <div className="relative">
+              <button
+                onClick={() => {
+                  setShowRoleSwitcher(!showRoleSwitcher);
+                  setShowUserMenu(false);
+                }}
+                className="flex items-center gap-1.5 px-3 py-1.5 bg-slate-100 hover:bg-slate-200/80 text-slate-700 rounded-lg text-xs font-semibold border border-slate-200 transition-colors"
+                title="Test other role dashboards (dev/demo only)"
+              >
+                <RefreshCw className="w-3.5 h-3.5 text-brand-600" />
+                <span className="hidden sm:inline">Switch Role</span>
+              </button>
 
-            {showRoleSwitcher && (
-              <div className="absolute right-0 mt-2 w-56 bg-white rounded-xl shadow-premium border border-slate-200 py-2 z-50 animate-in fade-in zoom-in-95 duration-150">
-                <div className="px-3 py-1.5 text-[11px] font-bold text-slate-400 uppercase tracking-wider border-b border-slate-100">
-                  Switch Demo Account
+              {showRoleSwitcher && (
+                <div className="absolute right-0 mt-2 w-56 bg-white rounded-xl shadow-premium border border-slate-200 py-2 z-50">
+                  <div className="px-3 py-1.5 text-[11px] font-bold text-slate-400 uppercase tracking-wider border-b border-slate-100">
+                    Switch Demo Account
+                  </div>
+                  {demoAccounts.map((acc) => (
+                    <button
+                      key={acc.identifier}
+                      onClick={() => {
+                        setShowRoleSwitcher(false);
+                        onQuickSwitchRole(acc.identifier);
+                      }}
+                      className={`w-full text-left px-3 py-2 text-xs flex items-center justify-between hover:bg-slate-50 transition-colors ${
+                        user?.login_id === acc.identifier ? 'bg-brand-50 font-semibold text-brand-700' : 'text-slate-700'
+                      }`}
+                    >
+                      <span>{acc.label}</span>
+                      {user?.login_id === acc.identifier && <Check className="w-3.5 h-3.5 text-brand-600" />}
+                    </button>
+                  ))}
                 </div>
-                {demoAccounts.map((acc) => (
-                  <button
-                    key={acc.identifier}
-                    onClick={() => {
-                      setShowRoleSwitcher(false);
-                      onQuickSwitchRole(acc.identifier);
-                    }}
-                    className={`w-full text-left px-3 py-2 text-xs flex items-center justify-between hover:bg-slate-50 transition-colors ${
-                      user?.login_id === acc.identifier ? 'bg-brand-50 font-semibold text-brand-700' : 'text-slate-700'
-                    }`}
-                  >
-                    <span>{acc.label}</span>
-                    {user?.login_id === acc.identifier && <Check className="w-3.5 h-3.5 text-brand-600" />}
-                  </button>
-                ))}
-              </div>
-            )}
-          </div>
+              )}
+            </div>
+          )}
 
-          {/* User profile dropdown */}
           <div className="relative">
             <button
               onClick={() => {
@@ -98,7 +120,7 @@ export default function Navbar({ onOpenMobile, pageTitle, onQuickSwitchRole }) {
             </button>
 
             {showUserMenu && (
-              <div className="absolute right-0 mt-2 w-52 bg-white rounded-xl shadow-premium border border-slate-200 py-2 z-50 animate-in fade-in zoom-in-95 duration-150">
+              <div className="absolute right-0 mt-2 w-52 bg-white rounded-xl shadow-premium border border-slate-200 py-2 z-50">
                 <div className="px-4 py-2 border-b border-slate-100">
                   <p className="text-xs font-bold text-slate-800">{user?.name}</p>
                   <p className="text-[11px] text-slate-500 truncate font-mono">{user?.login_id}</p>
@@ -127,4 +149,3 @@ export default function Navbar({ onOpenMobile, pageTitle, onQuickSwitchRole }) {
     </header>
   );
 }
-

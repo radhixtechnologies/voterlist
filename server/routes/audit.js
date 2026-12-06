@@ -6,7 +6,7 @@ const router = express.Router();
 
 // GET /api/audit (Super Admin only)
 router.get('/', authenticateToken, requireRole('SUPER_ADMIN'), async (req, res) => {
-  const { action = '', role = '', search = '', startDate = '', endDate = '', page = 1, limit = 20 } = req.query;
+  const { action = '', role = '', result = '', search = '', startDate = '', endDate = '', page = 1, limit = 20 } = req.query;
 
   const conditions = [];
   const params = [];
@@ -19,10 +19,14 @@ router.get('/', authenticateToken, requireRole('SUPER_ADMIN'), async (req, res) 
     conditions.push('user_role = ?');
     params.push(role);
   }
+  if (result) {
+    conditions.push('result = ?');
+    params.push(result.toUpperCase());
+  }
   if (search.trim()) {
-    conditions.push('(user_name LIKE ? OR target_id LIKE ? OR details LIKE ?)');
+    conditions.push('(user_name LIKE ? OR target_id LIKE ? OR details LIKE ? OR request_id LIKE ?)');
     const q = `%${search.trim()}%`;
-    params.push(q, q, q);
+    params.push(q, q, q, q);
   }
   if (startDate) {
     conditions.push('created_at >= ?');
@@ -34,23 +38,27 @@ router.get('/', authenticateToken, requireRole('SUPER_ADMIN'), async (req, res) 
   }
 
   const whereClause = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
-
   const total = (await query.get(`SELECT COUNT(*) as c FROM audit_logs ${whereClause}`, ...params)).c;
 
-  const offset = (Math.max(1, parseInt(page)) - 1) * parseInt(limit);
+  const pageNum = Math.max(1, parseInt(page) || 1);
+  const limitNum = Math.min(100, Math.max(1, parseInt(limit) || 20));
+  const offset = (pageNum - 1) * limitNum;
+
   const logs = await query.all(
-    `SELECT * FROM audit_logs ${whereClause} ORDER BY created_at DESC LIMIT ? OFFSET ?`,
-    ...params, parseInt(limit), offset
+    `SELECT * FROM audit_logs ${whereClause} ORDER BY created_at DESC, id DESC LIMIT ? OFFSET ?`,
+    ...params,
+    limitNum,
+    offset
   );
 
   res.json({
     logs,
     pagination: {
       total,
-      page: parseInt(page),
-      limit: parseInt(limit),
-      totalPages: Math.ceil(total / parseInt(limit)) || 1
-    }
+      page: pageNum,
+      limit: limitNum,
+      totalPages: Math.ceil(total / limitNum) || 1,
+    },
   });
 });
 
